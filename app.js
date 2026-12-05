@@ -1,10 +1,14 @@
 
 const STORAGE_KEY = "pompeChallengeData";
-
 const DAILY_GOAL = 10;
 
 let workoutCount = 0;
 let cameraStream = null;
+let poseLandmarker = null;
+let animationId = null;
+let cameraRunning = false;
+let armPhase = null;
+let angleHistory = [];
 
 function loadData() {
   try {
@@ -14,11 +18,7 @@ function loadData() {
     console.error("Erreur de lecture", error);
   }
 
-  return {
-    sessions: [],
-    totalXP: 0,
-    lastWorkout: null
-  };
+  return { sessions: [], totalXP: 0, lastWorkout: null };
 }
 
 let data = loadData();
@@ -32,22 +32,18 @@ function getToday() {
 }
 
 function getTotalPushups() {
-  return data.sessions.reduce(
-    (total, session) => total + session.count,
-    0
-  );
+  return data.sessions.reduce((sum, s) => sum + s.count, 0);
 }
 
 function getTodayPushups() {
   return data.sessions
-    .filter(session => session.date === getToday())
-    .reduce((total, session) => total + session.count, 0);
+    .filter(s => s.date === getToday())
+    .reduce((sum, s) => sum + s.count, 0);
 }
 
 function getBestSet() {
   return data.sessions.reduce(
-    (best, session) => Math.max(best, session.count),
-    0
+    (best, s) => Math.max(best, s.count), 0
   );
 }
 
@@ -55,9 +51,18 @@ function getLevel() {
   return Math.floor(data.totalXP / 100) + 1;
 }
 
+function getLevelName(level) {
+  if (level >= 20) return "Légende";
+  if (level >= 15) return "Champion";
+  if (level >= 10) return "Expert";
+  if (level >= 5) return "Confirmé";
+  if (level >= 3) return "Intermédiaire";
+  return "Débutant";
+}
+
 function getStreak() {
   const dates = [...new Set(
-    data.sessions.map(session => session.date)
+    data.sessions.map(s => s.date)
   )].sort().reverse();
 
   if (!dates.length) return 0;
@@ -69,8 +74,7 @@ function getStreak() {
   const todayString = today.toLocaleDateString("fr-CA");
   const yesterdayString = yesterday.toLocaleDateString("fr-CA");
 
-  if (dates[0] !== todayString &&
-      dates[0] !== yesterdayString) {
+  if (dates[0] !== todayString && dates[0] !== yesterdayString) {
     return 0;
   }
 
@@ -78,10 +82,7 @@ function getStreak() {
   let expected = new Date(dates[0] + "T12:00:00");
 
   for (const date of dates) {
-    const expectedString = expected.toLocaleDateString("fr-CA");
-
-    if (date !== expectedString) break;
-
+    if (date !== expected.toLocaleDateString("fr-CA")) break;
     streak++;
     expected.setDate(expected.getDate() - 1);
   }
@@ -112,19 +113,13 @@ function updateDashboard() {
       ? "🏆 Défi quotidien réussi ! Bravo !"
       : "Encore " + (DAILY_GOAL - today) + " pompes pour réussir !";
 
-  document.getElementById("levelBadge").textContent =
-    "NIVEAU " + level;
+  document.getElementById("levelBadge").textContent = "NIVEAU " + level;
+  document.getElementById("levelName").textContent = getLevelName(level);
 
-  document.getElementById("levelName").textContent =
-    getLevelName(level);
+  const xp = data.totalXP % 100;
 
-  const xpInLevel = data.totalXP % 100;
-
-  document.getElementById("xpProgress").textContent =
-    xpInLevel + " / 100 XP";
-
-  document.getElementById("xpBar").style.width =
-    xpInLevel + "%";
+  document.getElementById("xpProgress").textContent = xp + " / 100 XP";
+  document.getElementById("xpBar").style.width = xp + "%";
 
   document.getElementById("historyTotal").textContent = total;
   document.getElementById("historySessions").textContent =
@@ -142,15 +137,6 @@ function updateDashboard() {
   updateHistory();
 }
 
-function getLevelName(level) {
-  if (level >= 20) return "Légende";
-  if (level >= 15) return "Champion";
-  if (level >= 10) return "Expert";
-  if (level >= 5) return "Confirmé";
-  if (level >= 3) return "Intermédiaire";
-  return "Débutant";
-}
-
 function showPage(pageId, button) {
   document.querySelectorAll(".page").forEach(page => {
     page.classList.remove("active");
@@ -166,24 +152,265 @@ function showPage(pageId, button) {
 }
 
 function startWorkout() {
+  stopCamera();
   workoutCount = 0;
+  armPhase = null;
+  angleHistory = [];
 
   document.getElementById("liveCounter").textContent = "0";
 
-  showPage(
-    "workoutPage",
-    document.querySelectorAll(".nav-item")[1]
-  );
+  showPage("workoutPage", document.querySelectorAll(".nav-item")[1]);
 
   document.getElementById("cameraStatus").textContent =
-    "Prêt pour ton entraînement !";
+    "Prêt ! Active la caméra pour commencer.";
 }
 
 function addPushup() {
   workoutCount++;
+  document.getElementById("liveCounter").textContent = workoutCount;
+}
 
-  document.getElementById("liveCounter").textContent =
-    workoutCount;
+function calculateAngle(a, b, c) {
+  const radians =
+    Math.atan2(c.y - b.y, c.x - b.x) -
+    Math.atan2(a.y - b.y, a.x - b.x);
+
+  let degrees = Math.abs(radians * 180 / Math.PI);
+
+  if (degrees > 180) degrees = 360 - degrees;
+
+  return degrees;
+}
+
+function detectPushup(landmarks) {
+  // Points MediaPipe : épaules, coudes et poignets.
+  const sides = [
+    { shoulder: 11, elbow: 13, wrist: 15 },
+    { shoulder: 12, elbow: 14, wrist: 16 }
+  ];
+
+  let bestSide = null;
+  let bestVisibility = 0;
+
+  for (const side of sides) {
+    const a = landmarks[side.shoulder];
+    const b = landmarks[side.elbow];
+    const c = landmarks[side.wrist];
+
+    const visibility = Math.min(
+      a.visibility ?? 1,
+      b.visibility ?? 1,
+      c.visibility ?? 1
+    );
+
+    if (visibility > bestVisibility) {
+      bestVisibility = visibility;
+      bestSide = { a, b, c };
+    }
+  }
+
+  if (!bestSide || bestVisibility < 0.55) {
+    return;
+  }
+
+  const angle = calculateAngle(
+    bestSide.a,
+    bestSide.b,
+    bestSide.c
+  );
+
+  angleHistory.push(angle);
+
+  if (angleHistory.length > 5) {
+    angleHistory.shift();
+  }
+
+  const averageAngle =
+    angleHistory.reduce((sum, value) => sum + value, 0) /
+    angleHistory.length;
+
+  const status = document.getElementById("cameraStatus");
+
+  if (armPhase === null) {
+    armPhase = averageAngle > 150 ? "up" : "down";
+    status.textContent =
+      "Bras détecté ! Effectue une pompe complète.";
+    return;
+  }
+
+  if (averageAngle < 95 && armPhase === "up") {
+    armPhase = "down";
+    status.textContent = "Descente détectée ! Remonte.";
+  }
+
+  if (averageAngle > 155 && armPhase === "down") {
+    armPhase = "up";
+    workoutCount++;
+
+    document.getElementById("liveCounter").textContent =
+      workoutCount;
+
+    status.textContent = "💪 Pompe validée ! Continue !";
+  }
+}
+
+async function startCamera() {
+  const status = document.getElementById("cameraStatus");
+  const placeholder = document.getElementById("cameraPlaceholder");
+
+  if (!navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia) {
+    status.textContent =
+      "Caméra indisponible. Vérifie que le site utilise HTTPS.";
+    return;
+  }
+
+  try {
+    status.textContent = "Activation de la caméra...";
+
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: "user",
+        width: { ideal: 640 },
+        height: { ideal: 480 }
+      }
+    });
+
+    placeholder.innerHTML = "";
+
+    const video = document.createElement("video");
+    video.id = "workoutVideo";
+    video.autoplay = true;
+    video.playsInline = true;
+    video.muted = true;
+    video.srcObject = cameraStream;
+    video.style.width = "100%";
+    video.style.maxHeight = "300px";
+    video.style.objectFit = "contain";
+    video.style.borderRadius = "12px";
+
+    placeholder.appendChild(video);
+
+    await video.play();
+
+    status.textContent = "Chargement de la reconnaissance corporelle...";
+
+    const visionModule = await import(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/vision_bundle.mjs"
+    );
+
+    const { FilesetResolver, PoseLandmarker } = visionModule;
+
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
+    );
+
+    const modelOptions = {
+      baseOptions: {
+        modelAssetPath:
+          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO",
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.55,
+      minPosePresenceConfidence: 0.55,
+      minTrackingConfidence: 0.55
+    };
+
+    try {
+      poseLandmarker = await PoseLandmarker.createFromOptions(
+        vision,
+        modelOptions
+      );
+    } catch (gpuError) {
+      console.warn("GPU indisponible, essai CPU", gpuError);
+
+      modelOptions.baseOptions.delegate = "CPU";
+
+      poseLandmarker = await PoseLandmarker.createFromOptions(
+        vision,
+        modelOptions
+      );
+    }
+
+    cameraRunning = true;
+    status.textContent =
+      "Reconnaissance active ! Place-toi de profil devant la caméra.";
+
+    let lastVideoTime = -1;
+
+    function processFrame() {
+      if (!cameraRunning || !video.isConnected) return;
+
+      if (video.readyState >= 2 &&
+          video.currentTime !== lastVideoTime) {
+
+        lastVideoTime = video.currentTime;
+
+        try {
+          const result = poseLandmarker.detectForVideo(
+            video,
+            performance.now()
+          );
+
+          if (result.landmarks && result.landmarks.length > 0) {
+            detectPushup(result.landmarks[0]);
+          } else {
+            status.textContent =
+              "Corps non détecté. Éloigne-toi légèrement de la caméra.";
+          }
+        } catch (error) {
+          console.error("Erreur de détection", error);
+        }
+      }
+
+      animationId = requestAnimationFrame(processFrame);
+    }
+
+    processFrame();
+
+  } catch (error) {
+    console.error(error);
+
+    status.textContent =
+      "Erreur caméra ou MediaPipe. Vérifie la connexion et les autorisations.";
+
+    stopCamera();
+  }
+}
+
+function stopCamera() {
+  cameraRunning = false;
+
+  if (animationId !== null) {
+    cancelAnimationFrame(animationId);
+    animationId = null;
+  }
+
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+
+  if (poseLandmarker) {
+    poseLandmarker.close();
+    poseLandmarker = null;
+  }
+
+  const placeholder = document.getElementById("cameraPlaceholder");
+
+  if (placeholder) {
+    placeholder.innerHTML =
+      "<span>📷</span><p>Caméra inactive</p>";
+  }
+
+  const status = document.getElementById("cameraStatus");
+
+  if (status) {
+    status.textContent = "En attente de la caméra";
+  }
 }
 
 function finishWorkout() {
@@ -207,79 +434,13 @@ function finishWorkout() {
   saveData();
 
   stopCamera();
-
   workoutCount = 0;
 
   updateDashboard();
 
   alert("Bravo ! Série enregistrée ! 💪");
 
-  showPage(
-    "homePage",
-    document.querySelectorAll(".nav-item")[0]
-  );
-}
-
-async function startCamera() {
-  const status = document.getElementById("cameraStatus");
-
-  if (!navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia) {
-    status.textContent =
-      "Caméra indisponible. Vérifie que le site utilise HTTPS.";
-    return;
-  }
-
-  try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: "user"
-      },
-      audio: false
-    });
-
-    status.textContent =
-      "Caméra activée. Le comptage automatique sera intégré à l'étape suivante.";
-
-    const placeholder =
-      document.getElementById("cameraPlaceholder");
-
-    placeholder.innerHTML = "";
-
-    const video = document.createElement("video");
-    video.autoplay = true;
-    video.playsInline = true;
-    video.muted = true;
-    video.srcObject = cameraStream;
-    video.style.width = "100%";
-    video.style.maxHeight = "300px";
-    video.style.objectFit = "contain";
-    video.style.borderRadius = "12px";
-
-    placeholder.appendChild(video);
-
-  } catch (error) {
-    status.textContent =
-      "Impossible d'accéder à la caméra. Vérifie les autorisations.";
-  }
-}
-
-function stopCamera() {
-  if (cameraStream) {
-    cameraStream.getTracks().forEach(track => track.stop());
-    cameraStream = null;
-  }
-
-  const placeholder =
-    document.getElementById("cameraPlaceholder");
-
-  if (placeholder) {
-    placeholder.innerHTML =
-      "<span>📷</span><p>Caméra inactive</p>";
-  }
-
-  document.getElementById("cameraStatus").textContent =
-    "En attente de la caméra";
+  showPage("homePage", document.querySelectorAll(".nav-item")[0]);
 }
 
 function updateHistory() {
