@@ -1,0 +1,163 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#101510">
+  <meta name="description" content="POMPE CHALLENGE - Relève tes défis et progresse chaque jour !">
+  <title>POMPE CHALLENGE</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">💪</span>
+      <span>POMPE <strong>CHALLENGE</strong></span>
+    </div>
+    <div class="level-badge" id="levelBadge">NIVEAU 1</div>
+  </header>
+
+  <main>
+
+    <section id="homePage" class="page active">
+      <div class="welcome">
+        <p class="eyebrow">TON RENDEZ-VOUS SPORTIF</p>
+        <h1>Prêt à <span>repousser</span><br>tes limites ?</h1>
+        <p>Chaque pompe te rapproche de ton objectif.</p>
+      </div>
+
+      <div class="challenge-card">
+        <div class="card-top">
+          <span>🔥 DÉFI DU JOUR</span>
+          <span id="challengeDate"></span>
+        </div>
+        <div class="challenge-number">
+          <strong id="dailyProgress">0</strong>
+          <span>/ <span id="dailyGoal">10</span> pompes</span>
+        </div>
+        <div class="progress-track">
+          <div id="dailyBar" class="progress-fill"></div>
+        </div>
+        <p id="challengeMessage">Relève ton défi quotidien !</p>
+        <button class="primary-btn" onclick="startWorkout()">
+          COMMENCER LE DÉFI <span>→</span>
+        </button>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span>💪</span>
+          <strong id="totalPushups">0</strong>
+          <small>Pompes totales</small>
+        </div>
+        <div class="stat-card">
+          <span>🏆</span>
+          <strong id="bestSet">0</strong>
+          <small>Record personnel</small>
+        </div>
+        <div class="stat-card">
+          <span>⚡</span>
+          <strong id="totalXP">0</strong>
+          <small>Points XP</small>
+        </div>
+        <div class="stat-card">
+          <span>🔥</span>
+          <strong id="streak">0</strong>
+          <small>Jours consécutifs</small>
+        </div>
+      </div>
+
+      <div class="section-heading">
+        <h2>Ta progression</h2>
+      </div>
+      <div class="progress-card">
+        <div class="progress-info">
+          <span id="levelName">Débutant</span>
+          <span id="xpProgress">0 / 100 XP</span>
+        </div>
+        <div class="progress-track">
+          <div id="xpBar" class="progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="workoutPage" class="page">
+      <p class="eyebrow">MODE ENTRAÎNEMENT</p>
+      <h1>À toi de jouer !</h1>
+      <div class="workout-card">
+        <div id="cameraPlaceholder" class="camera-placeholder">
+          <span>📷</span>
+          <p>La caméra sera intégrée à cette zone</p>
+        </div>
+        <p class="eyebrow">POMPES DÉTECTÉES</p>
+        <div id="liveCounter" class="live-counter">0</div>
+        <p>pompes réalisées</p>
+        <div class="workout-actions">
+          <button class="primary-btn" onclick="startCamera()">ACTIVER LA CAMÉRA</button>
+          <button class="secondary-btn" onclick="finishWorkout()">TERMINER LA SÉRIE</button>
+        </div>
+        <p id="cameraStatus" class="status-text">En attente de la caméra</p>
+      </div>
+    </section>
+
+    <section id="historyPage" class="page">
+      <p class="eyebrow">TES PERFORMANCES</p>
+      <h1>Historique</h1>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <strong id="historyTotal">0</strong>
+          <small>Pompes</small>
+        </div>
+        <div class="stat-card">
+          <strong id="historySessions">0</strong>
+          <small>Séries</small>
+        </div>
+      </div>
+      <div class="section-heading">
+        <h2>Toutes tes séries</h2>
+      </div>
+      <div id="historyList" class="history-list">
+        <p class="empty-message">Tes premières séries apparaîtront ici.</p>
+      </div>
+    </section>
+
+    <section id="profilePage" class="page">
+      <p class="eyebrow">TON ESPACE PERSONNEL</p>
+      <h1>Mon profil</h1>
+      <div class="profile-card">
+        <div class="profile-avatar">💪</div>
+        <h2>Champion en devenir</h2>
+        <p id="profileLevel">Niveau 1 – Débutant</p>
+      </div>
+      <div class="progress-card">
+        <h3>Mes objectifs</h3>
+        <p>Continue chaque jour pour progresser !</p>
+      </div>
+      <div class="progress-card">
+        <h3>Sauvegarde locale</h3>
+        <p>Tes résultats sont conservés sur ton téléphone.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-item active" onclick="showPage('homePage',this)">
+      <span>🏠</span><small>Accueil</small>
+    </button>
+    <button class="nav-item" onclick="showPage('workoutPage',this)">
+      <span>💪</span><small>Entraîner</small>
+    </button>
+    <button class="nav-item" onclick="showPage('historyPage',this)">
+      <span>📊</span><small>Historique</small>
+    </button>
+    <button class="nav-item" onclick="showPage('profilePage',this)">
+      <span>👤</span><small>Profil</small>
+    </button>
+  </nav>
+
+  <script src="app.js"></script>
+</body>
+</html>
